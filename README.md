@@ -10,17 +10,21 @@
 
 ## 界面展示
 
-| 教师工作台主页（指标看板 · 色带任务卡 · 五步闭环） | 真实 AI 备课方案与右侧“文本依据”同屏核对 |
+| 教师工作台主页（指标看板 · 色带任务卡 · 五步闭环） | 真实 AI 备课方案与自动联网课文配图（含原文依据） |
 | :---: | :---: |
-| ![我的教学任务主页](docs/assets/02-tasks.png) | ![备课方案与文本依据](docs/assets/03-lesson-plan.png) |
+| ![我的教学任务主页](docs/assets/02-tasks.png) | ![备课方案与课文实景配图](docs/assets/03-lesson-plan.png) |
 
-| 教学活动时间轴与展开完整教材原文溯源 | 小学 1–6 年级教学知识库（年级胶囊筛选 · 96 单元） |
+| 智能联网搜索并一键切换课文情境配图 | 教学活动时间轴与展开完整教材原文溯源 |
 | :---: | :---: |
-| ![教学活动与原文溯源](docs/assets/06-evidence-detail.png) | ![教学知识库管理](docs/assets/04-knowledge.png) |
+| ![联网搜索与切换课文配图](docs/assets/07-lesson-image-search.png) | ![教学活动与原文溯源](docs/assets/06-evidence-detail.png) |
 
-| 教师工作台登录页 | 新建教学任务（内置《富饶的西沙群岛》示例） |
+| 小学 1–6 年级教学知识库（年级胶囊筛选 · 96 单元） | 新建教学任务（内置《富饶的西沙群岛》示例） |
 | :---: | :---: |
-| ![登录页面](docs/assets/01-login.png) | ![新建教学任务](docs/assets/05-create-task.png) |
+| ![教学知识库管理](docs/assets/04-knowledge.png) | ![新建教学任务](docs/assets/05-create-task.png) |
+
+| 教师工作台登录页 |
+| :---: |
+| ![登录页面](docs/assets/01-login.png) |
 
 ---
 
