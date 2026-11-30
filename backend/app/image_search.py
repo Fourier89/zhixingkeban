@@ -16,16 +16,22 @@ def _clean_title(title: str) -> str:
     return t or title.strip()
 
 
-def _search_bing(query: str, offset: int = 0) -> list[dict]:
+def _core_subject(clean: str) -> str:
+    # 去掉常见修饰语（如“富饶的”“美丽的”），提高图库主体匹配精准度
+    s = re.sub(r'^(富饶的|美丽的|可爱的|神奇的|难忘的|多彩的|迷人的|秋天的)', '', clean).strip()
+    return s if len(s) >= 2 else clean
+
+
+def _search_bing(query: str, keyword: str, offset: int = 0) -> list[dict]:
     resp = httpx.get(
         'https://cn.bing.com/images/async',
-        params={'q': query, 'first': max(0, offset * 3), 'count': 15, 'qft': '+filterui:aspect-wide+filterui:imagesize-large', 'mmasync': 1},
+        params={'q': query, 'first': max(0, offset * 3), 'count': 20, 'qft': '+filterui:aspect-wide+filterui:imagesize-large', 'mmasync': 1},
         headers={'User-Agent': UA, 'Accept-Language': 'zh-CN,zh;q=0.9'},
         timeout=6.0,
         follow_redirects=True,
     )
     resp.raise_for_status()
-    results = []
+    matched, fallback = [], []
     # 解析 Bing 图片元数据 JSON（含 murl 与标题 t）
     for raw in re.findall(r'm="(\{[^"]+?\})"', resp.text):
         try:
@@ -39,8 +45,14 @@ def _search_bing(query: str, offset: int = 0) -> list[dict]:
             continue
         if not re.search(r'\.(jpg|jpeg|png|webp)(\?|$)', url, re.I):
             continue
-        results.append({'url': url, 'title': (item.get('t') or '').strip(), 'source': 'Bing 图片'})
-    return results
+        title = (item.get('t') or '').strip()
+        rec = {'url': url, 'title': title, 'source': 'Bing 图片'}
+        # 优先保留标题包含课文主体关键词的图片，避免无关风景图
+        if keyword and keyword in title:
+            matched.append(rec)
+        else:
+            fallback.append(rec)
+    return matched + fallback
 
 
 def _search_wikimedia(query: str) -> list[dict]:
@@ -75,17 +87,18 @@ def fetch_lesson_image(title: str, offset: int = 0) -> dict | None:
     clean = _clean_title(title)
     if not clean:
         return None
+    subject = _core_subject(clean)
     candidates: list[dict] = []
-    for q in (f'{clean} 风景 实景', clean):
+    for q in (subject, clean):
         try:
-            candidates = _search_bing(q, offset=offset)
+            candidates = _search_bing(q, keyword=subject[:2], offset=offset)
             if candidates:
                 break
         except Exception:
             continue
     if not candidates:
         try:
-            candidates = _search_wikimedia(clean)
+            candidates = _search_wikimedia(subject)
         except Exception:
             candidates = []
     if not candidates:
