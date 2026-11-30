@@ -4,6 +4,15 @@ import {api, initialTask, type TaskInput,type Task,type User,type Workspace,type
 import './style.css';
 
 const label:Record<string,string>={pending:'待审核',approved:'已审核',withdrawn:'已撤回',draft:'未审核',queued:'排队中',running:'生成中',succeeded:'已完成',failed:'失败'};
+const typeKey:Record<string,string>={'阅读理解':'reading','词句理解':'vocab','片段表达':'writing'};
+const grades=['全部','1年级','2年级','3年级','4年级','5年级','6年级'];
+
+const IconTasks=()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h6M8 17h4"/></svg>;
+const IconBook=()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>;
+const IconSpark=()=><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>;
+const IconCheck=()=><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5"/></svg>;
+const IconSearch=()=><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>;
+const IconQuote=()=><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/></svg>;
 
 function Field({label,children}:{label:string;children:React.ReactNode}){
   return <label className="field"><span>{label}</span>{children}</label>;
@@ -25,6 +34,7 @@ function App(){
   const [isDemo,setIsDemo]=useState(false);
   const [edit,setEdit]=useState<Content|null>(null);
   const [query,setQuery]=useState('');
+  const [gradeFilter,setGradeFilter]=useState('全部');
   const [feedback,setFeedback]=useState({
     total:35,valid:35,achieved:20,
     evidence:'部分回答只有“很美”，未指出具体词句。',
@@ -61,7 +71,9 @@ function App(){
 
   const plan=workspace?.plans.find(p=>p.id===current);
   const running=workspace?.runs.some(r=>r.status==='queued'||r.status==='running');
+  const approvedCount=docs.filter(d=>d.status==='approved').length;
   const filteredDocs=docs.filter(d=>{
+    if(gradeFilter!=='全部' && !d.volume.includes(gradeFilter) && !d.title.includes(gradeFilter)) return false;
     const q=query.trim().toLowerCase();
     if(!q)return true;
     return [d.title,d.edition,d.volume,d.unit].some(x=>x.toLowerCase().includes(q));
@@ -81,19 +93,30 @@ function App(){
   if(!user) return (
     <main className="login-shell">
       <div className="login-brand">
+        <div className="deco-ring r1"/><div className="deco-ring r2"/>
         <div className="brand-row"><div className="brandmark">知</div><span>知行课伴</span></div>
         <h1>以文为据，<br/>以学定教。</h1>
         <div className="pill-row"><span>词句理解</span><span>阅读理解</span><span>片段表达</span></div>
+        <div className="login-metrics">
+          <div><b>96</b><span>单元课标库</span></div>
+          <div><b>5 步</b><span>教学改进闭环</span></div>
+          <div><b>100%</b><span>原文引文可溯</span></div>
+        </div>
         <div className="quote">有据备课 · 教师审核 · 分层改进</div>
       </div>
-      <form className="login-card" onSubmit={e=>{e.preventDefault();action(async()=>{const u=await api<User>('/auth/login','POST',login);setUser(u);await reload();});}}>
-        <h2>登录工作台</h2>
-        {isDemo && <div className="callout">演示账号：<code>teacher1</code> / <code>teacher2</code> · 密码：<code>teach-demo-2026</code></div>}
-        <Field label="账号"><input required value={login.username} autoComplete="username" onChange={e=>setLogin({...login,username:e.target.value})}/></Field>
-        <Field label="密码"><input required type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})}/></Field>
-        {error && <div role="alert" className="error">{error}</div>}
-        <button className="primary" disabled={busy}>进入工作台 →</button>
-      </form>
+      <div className="login-right">
+        <form className="login-card" onSubmit={e=>{e.preventDefault();action(async()=>{const u=await api<User>('/auth/login','POST',login);setUser(u);await reload();});}}>
+          <div className="login-head">
+            <span className="status-dot"/>
+            <h2>登录教师工作台</h2>
+          </div>
+          {isDemo && <div className="callout">演示账号：<code>teacher1</code> / <code>teacher2</code> · 密码：<code>teach-demo-2026</code></div>}
+          <Field label="账号"><input required value={login.username} autoComplete="username" onChange={e=>setLogin({...login,username:e.target.value})}/></Field>
+          <Field label="密码"><input required type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})}/></Field>
+          {error && <div role="alert" className="error">{error}</div>}
+          <button className="primary" disabled={busy}>进入工作台 →</button>
+        </form>
+      </div>
     </main>
   );
 
@@ -103,13 +126,15 @@ function App(){
         <a className="brand" href="/"><b className="brandmark">知</b><span>知行课伴</span></a>
         <nav className="nav-group">
           <button className={tab==='tasks'?'nav active':'nav'} onClick={()=>{setTab('tasks');setWorkspace(null);setCreating(false);}}>
-            <span className="nav-icon">▤</span>教学任务
+            <span className="nav-icon"><IconTasks/></span>教学任务
+            <em className="nav-count">{tasks.length}</em>
           </button>
           <button className={tab==='knowledge'?'nav active':'nav'} onClick={()=>{setTab('knowledge');setWorkspace(null);setCreating(false);action(reload);}}>
-            <span className="nav-icon">▥</span>知识库
-            <em className="nav-count">{docs.filter(d=>d.status==='approved').length}</em>
+            <span className="nav-icon"><IconBook/></span>知识库
+            <em className="nav-count">{approvedCount}</em>
           </button>
         </nav>
+
         <div className="profile">
           <span className="avatar">师</span>
           <div className="profile-info">
@@ -126,7 +151,9 @@ function App(){
             <span>工作台</span><i>/</i>
             <b>{tab==='knowledge'?'教学知识库':workspace&&!creating?workspace.task.title:creating?'新建任务':'教学任务'}</b>
           </div>
-          <span className={user.mode==='demo'?'badge demo':'badge live'}>{user.mode==='demo'?'演示模式':'真实模型'}</span>
+          <span className={user.mode==='demo'?'badge demo':'badge live'}>
+            <i className="dot"/>{user.mode==='demo'?'演示模式':'真实模型'}
+          </span>
         </header>
 
         <div className="content">
@@ -140,11 +167,21 @@ function App(){
             </div>
 
             <div className="stats">
-              <div className="stat-card"><span>教学任务</span><strong>{tasks.length.toString().padStart(2,'0')}</strong></div>
-              <div className="stat-card"><span>已审核资料</span><strong>{docs.filter(d=>d.status==='approved').length.toString().padStart(2,'0')}</strong></div>
+              <div className="stat-card accent-green">
+                <div className="stat-icon"><IconTasks/></div>
+                <div className="stat-body"><span>教学任务</span><strong>{tasks.length.toString().padStart(2,'0')}</strong></div>
+              </div>
+              <div className="stat-card accent-amber">
+                <div className="stat-icon"><IconBook/></div>
+                <div className="stat-body"><span>已审核资料</span><strong>{approvedCount.toString().padStart(2,'0')}</strong></div>
+              </div>
               <div className="stat-card stat-tags">
                 <span>覆盖课型</span>
-                <div className="pill-row light"><span>阅读理解</span><span>词句理解</span><span>片段表达</span></div>
+                <div className="pill-row light">
+                  <span className="t-reading">阅读理解</span>
+                  <span className="t-vocab">词句理解</span>
+                  <span className="t-writing">片段表达</span>
+                </div>
               </div>
             </div>
 
@@ -158,16 +195,16 @@ function App(){
             ) : (
               <div className="task-grid">
                 {tasks.map(t=>(
-                  <button className="task-card" key={t.id} onClick={()=>action(()=>open(t.id))}>
+                  <button className={`task-card theme-${typeKey[t.task_type]||'reading'}`} key={t.id} onClick={()=>action(()=>open(t.id))}>
                     <div className="card-top">
-                      <span className="tag">{t.task_type}</span>
+                      <span className={`tag t-${typeKey[t.task_type]||'reading'}`}>{t.task_type}</span>
                       <span className="meta-pill">{t.minutes} 分钟</span>
                     </div>
                     <h2>{t.title}</h2>
                     <p className="clamp-2">{t.goal}</p>
                     <div className="card-foot">
                       <span>{t.edition} · {t.volume} · {t.unit}</span>
-                      <i>→</i>
+                      <i className="arrow">→</i>
                     </div>
                   </button>
                 ))}
@@ -175,7 +212,12 @@ function App(){
             )}
 
             <div className="journey">
-              <span>1. 设目标</span><i>→</i><span>2. 查依据</span><i>→</i><span>3. 师审核</span><i>→</i><span>4. 录反馈</span><i>→</i><span>5. 促改进</span>
+              {['设目标','查依据','师审核','录反馈','促改进'].map((s,i)=>(
+                <React.Fragment key={s}>
+                  <div className="j-step"><em>{i+1}</em><span>{s}</span></div>
+                  {i<4 && <div className="j-line"/>}
+                </React.Fragment>
+              ))}
             </div>
           </>}
 
@@ -183,6 +225,7 @@ function App(){
             <button className="back" onClick={()=>setCreating(false)}>← 返回列表</button>
             <div className="page-heading"><h1>新建教学任务</h1></div>
             <form className="panel form-panel" onSubmit={e=>{e.preventDefault();action(async()=>{const t=await api<Task>('/tasks','POST',form);await reload();await open(t.id);});}}>
+              <div className="form-section-title">基础信息</div>
               <div className="form-grid">
                 <Field label="课题名称"><input required maxLength={120} value={form.title} onChange={e=>taskField('title',e.target.value)}/></Field>
                 <Field label="任务类型">
@@ -195,6 +238,7 @@ function App(){
                   <Field label={['教材版本','册别','单元'][i]} key={key}><input required value={form[key]} onChange={e=>taskField(key,e.target.value)}/></Field>
                 ))}
               </div>
+              <div className="form-section-title">目标与学情</div>
               <Field label="学习目标"><textarea required minLength={2} maxLength={1000} rows={2} value={form.goal} onChange={e=>taskField('goal',e.target.value)}/></Field>
               <Field label="匿名学情与困难（勿含姓名/学号）"><textarea required minLength={2} maxLength={3000} rows={3} value={form.learning_context} onChange={e=>taskField('learning_context',e.target.value)}/></Field>
               <div className="actions"><button className="primary" disabled={busy}>保存并进入工作台 →</button></div>
@@ -206,7 +250,7 @@ function App(){
               <button className="back" onClick={()=>{setWorkspace(null);setCurrent('');setEdit(null);}}>← 返回列表</button>
               <div className="top-actions">
                 <button className="delete-task" disabled={busy||running} onClick={()=>{if(window.confirm('删除此任务及全部方案与反馈？'))action(async()=>{await api('/tasks/'+workspace.task.id,'DELETE');setWorkspace(null);setCurrent('');await reload();});}}>删除任务</button>
-                <button className="primary" disabled={busy||running} onClick={()=>action(()=>run())}>{running?'生成中…':'生成方案 →'}</button>
+                <button className="primary" disabled={busy||running} onClick={()=>action(()=>run())}><IconSpark/>{running?'生成中…':'生成新方案'}</button>
               </div>
             </div>
 
@@ -214,7 +258,7 @@ function App(){
               <div className="banner-title">
                 <h1>{workspace.task.title}</h1>
                 <div className="meta-chips">
-                  <span className="tag">{workspace.task.task_type}</span>
+                  <span className={`tag t-${typeKey[workspace.task.task_type]||'reading'}`}>{workspace.task.task_type}</span>
                   <span className="meta-pill">{workspace.task.edition} · {workspace.task.volume} · {workspace.task.unit}</span>
                   <span className="meta-pill">{workspace.task.minutes} 分钟</span>
                 </div>
@@ -232,7 +276,7 @@ function App(){
               <div className="empty">
                 <div className="empty-icon">备</div>
                 <h2>尚未生成备课方案</h2>
-                <button disabled={busy||running} className="primary" onClick={()=>action(()=>run())}>生成第一份方案 →</button>
+                <button disabled={busy||running} className="primary" onClick={()=>action(()=>run())}><IconSpark/>生成第一份方案</button>
               </div>
             ) : <>
               {plan && (
@@ -277,18 +321,19 @@ function App(){
                       </div>
                     ) : <>
                       <p className="summary">{plan.content.summary}</p>
-                      <div className="activity-list">
+                      <div className="timeline">
                         {plan.content.activities.map((a,i)=>(
                           <article className="activity-card" key={i}>
                             <div className="activity-title">
                               <span className="step">{String(i+1).padStart(2,'0')}</span>
                               <h3>{a.title}</h3>
-                              <span className="meta-pill">{a.minutes} 分钟</span>
+                              <span className="time-badge">{a.minutes} min</span>
                             </div>
+                            <div className="time-bar"><i style={{width:`${Math.min(100,Math.round(a.minutes/(workspace.task.minutes||40)*100))}%`}}/></div>
                             <p className="activity-desc">{a.instruction}</p>
                             <div className="activity-sub">
-                              <div className="sub-box"><b>追问</b><span>{a.question}</span></div>
-                              <div className="sub-box"><b>检测</b><span>{a.check}</span></div>
+                              <div className="sub-box q-box"><b>教师追问</b><span>{a.question}</span></div>
+                              <div className="sub-box c-box"><b>课堂检测</b><span>{a.check}</span></div>
                             </div>
                           </article>
                         ))}
@@ -304,7 +349,7 @@ function App(){
                       <div className="actions">
                         <button onClick={()=>setEdit(structuredClone(plan.content))}>编辑新版本</button>
                         {plan.status==='pending' && (
-                          <button className="primary" disabled={busy||plan.errors.length>0} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/approve','POST');await refreshPlan(p);setNotice('已审核通过，可导出使用。');})}>确认审核通过</button>
+                          <button className="primary" disabled={busy||plan.errors.length>0} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/approve','POST');await refreshPlan(p);setNotice('已审核通过，可导出使用。');})}><IconCheck/>确认审核通过</button>
                         )}
                         {plan.status==='approved' && <>
                           <a className="button primary" href={'/api/plans/'+plan.id+'/export'}>导出 Markdown</a>
@@ -316,9 +361,9 @@ function App(){
                   </section>
 
                   <aside className="evidence">
-                    <div className="panel sticky-panel">
+                    <div className="panel evidence-panel sticky-panel">
                       <div className="section-heading">
-                        <h2>文本依据</h2>
+                        <h2 className="icon-title"><IconQuote/>文本依据</h2>
                         <span className="meta-pill">{plan.content.citations.length} 条</span>
                       </div>
                       {plan.content.citations.map((c,i)=>{
@@ -328,13 +373,13 @@ function App(){
                             <b>{d?.title}</b>
                             <blockquote>{c.quote}</blockquote>
                             <details>
-                              <summary>展开原文</summary>
+                              <summary>展开完整原文</summary>
                               <p>{d?.content}</p>
                             </details>
                           </div>
                         );
                       })}
-                      <div className="evidence-foot">{plan.mode==='demo'?'演示模板':'真实模型'} · #{plan.id.slice(0,6)}</div>
+                      <div className="evidence-foot">{plan.mode==='demo'?'演示模板':'真实模型'} · 版本 #{plan.id.slice(0,6)}</div>
                     </div>
                   </aside>
                 </div>
@@ -354,7 +399,7 @@ function App(){
                     <Field label="匿名典型回答"><textarea required minLength={2} rows={2} value={feedback.evidence} onChange={e=>setFeedback({...feedback,evidence:e.target.value})}/></Field>
                     <Field label="教师观察"><textarea required minLength={2} rows={2} value={feedback.observation} onChange={e=>setFeedback({...feedback,observation:e.target.value})}/></Field>
                   </div>
-                  <button className="primary" disabled={busy||running}>保存并生成改进建议 →</button>
+                  <button className="primary" disabled={busy||running}><IconSpark/>保存并生成改进建议</button>
                 </form>
               )}
 
@@ -377,9 +422,18 @@ function App(){
             <div className="page-heading">
               <h1>教学知识库</h1>
               <div className="search-wrap">
-                <input className="search-input" placeholder="筛选年级、单元或标题…" value={query} onChange={e=>setQuery(e.target.value)}/>
+                <div className="search-box">
+                  <IconSearch/>
+                  <input placeholder="搜索年级、单元或标题…" value={query} onChange={e=>setQuery(e.target.value)}/>
+                </div>
                 <span className="meta-pill">{filteredDocs.length} / {docs.length}</span>
               </div>
+            </div>
+
+            <div className="filter-bar">
+              {grades.map(g=>(
+                <button key={g} className={gradeFilter===g?'chip active':'chip'} onClick={()=>setGradeFilter(g)}>{g}</button>
+              ))}
             </div>
 
             <div className={user.role==='admin'?'knowledge-grid':'knowledge-grid single'}>
@@ -411,7 +465,7 @@ function App(){
               </section>
 
               {user.role==='admin' && (
-                <form className="panel sticky-panel" onSubmit={e=>{e.preventDefault();action(async()=>{await api('/knowledge','POST',doc);setDoc({...doc,title:'',content:'',source:'',authorization:''});await reload();setNotice('已保存草稿，请核对后审核。');});}}>
+                <form className="panel add-doc-panel sticky-panel" onSubmit={e=>{e.preventDefault();action(async()=>{await api('/knowledge','POST',doc);setDoc({...doc,title:'',content:'',source:'',authorization:''});await reload();setNotice('已保存草稿，请核对后审核。');});}}>
                   <h2>添加资料</h2>
                   <Field label="标题"><input required value={doc.title} onChange={e=>setDoc({...doc,title:e.target.value})}/></Field>
                   <div className="form-grid-3">
@@ -423,7 +477,7 @@ function App(){
                     <Field label="来源"><input required value={doc.source} onChange={e=>setDoc({...doc,source:e.target.value})}/></Field>
                     <Field label="授权说明"><input required value={doc.authorization} onChange={e=>setDoc({...doc,authorization:e.target.value})}/></Field>
                   </div>
-                  <Field label="原文内容"><textarea required minLength={10} maxLength={10000} rows={5} value={doc.content} onChange={e=>setDoc({...doc,content:e.target.value})}/></Field>
+                  <Field label="原文内容"><textarea required minLength={10} maxLength={10000} rows={4} value={doc.content} onChange={e=>setDoc({...doc,content:e.target.value})}/></Field>
                   <button className="primary" disabled={busy}>保存草稿</button>
                 </form>
               )}
