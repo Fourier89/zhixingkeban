@@ -38,6 +38,72 @@ def privacy_check(text):
         raise HTTPException(422, '检测到疑似身份信息，请删除姓名、手机号或证件号后重试。')
 
 
+def seed_kebiao_knowledge(store: Store, owner: str) -> int:
+    # 从 knowledge/kebiao/textbooks/*.json 自动按单元导入小学1-6年级语文知识库
+    tb_dir = ROOT / 'knowledge' / 'kebiao' / 'textbooks'
+    if not tb_dir.is_dir():
+        return 0
+    count = 0
+    for path in sorted(tb_dir.glob('*.json')):
+        data = json.loads(path.read_text(encoding='utf-8'))
+        edition = data.get('edition_name') or '统编版'
+        grade_label = data.get('grade_label') or ''
+        vol_raw = data.get('volume') or ''
+        volume = f'{grade_label}{vol_raw}' if grade_label and vol_raw else (data.get('title') or vol_raw or '全一册')
+        toc = data.get('toc') or []
+        units = [t for t in toc if t.get('kind') == 'unit']
+        lessons_by_unit: dict[str, list[dict]] = {}
+        for t in toc:
+            if t.get('kind') != 'unit' and t.get('parent_id'):
+                lessons_by_unit.setdefault(t['parent_id'], []).append(t)
+        spans = data.get('evidence_spans') or []
+        aligns = data.get('alignments') or []
+        for u in units:
+            uid = u.get('entry_id', '')
+            utitle = u.get('title') or '未命名单元'
+            u_start = u.get('pdf_page') or 0
+            u_end = u.get('end_pdf_page') or u_start
+            lines = [f'【教材】{edition} {volume} {utitle}']
+            u_lessons = lessons_by_unit.get(uid, [])
+            if u_lessons:
+                lines.append('【单元课目】' + '、'.join(l.get('title', '') for l in u_lessons if l.get('title')))
+            u_spans = [s for s in spans if u_start <= (s.get('pdf_page') or -1) <= u_end and s.get('excerpt')]
+            if u_spans:
+                lines.append('【教材原话与要素】')
+                seen = set()
+                for s in u_spans[:15]:
+                    ex = s['excerpt'].strip()
+                    if ex and ex not in seen:
+                        seen.add(ex)
+                        pg = s.get('printed_page') or s.get('pdf_page')
+                        lines.append(f'- (第{pg}页) {ex}')
+            u_aligns = [a for a in aligns if u_start <= (a.get('end_pdf_page') or -1) <= u_end and a.get('evidence_excerpt')]
+            if u_aligns:
+                lines.append('【课标对应要点】')
+                seen_a = set()
+                for a in u_aligns[:10]:
+                    ex = a['evidence_excerpt'].strip()
+                    if ex and ex not in seen_a:
+                        seen_a.add(ex)
+                        lines.append(f'- {ex}')
+            content = '\n'.join(lines)[:9500]
+            if len(content) < 10:
+                continue
+            store.create('knowledge', owner, {
+                'title': f'{volume} · {utitle}',
+                'edition': edition,
+                'volume': volume,
+                'unit': utitle,
+                'source': f'NBrangerF/kebiao（{edition} {volume}）',
+                'authorization': 'CC BY-NC 4.0，仅用于教学研究与本地知识库检索，严禁商用',
+                'content': content,
+                'status': 'approved',
+                'version': 1,
+            })
+            count += 1
+    return count
+
+
 def create_app(db_path=None, app_mode=None):
     mode = app_mode or os.getenv('APP_MODE', 'demo')
     if mode not in ('demo', 'live'):
@@ -59,12 +125,16 @@ def create_app(db_path=None, app_mode=None):
     with store.connect() as db:
         for username, password, role in accounts:
             db.execute('INSERT OR IGNORE INTO users VALUES(?,?,?)', (username, password_hash(password), role))
-    if mode == 'demo' and not store.list('knowledge'):
-        store.create('knowledge', 'teacher1', {
-            'title': '雨后的花园（自拟演示资料）', 'edition': '自拟演示资料', 'volume': '演示', 'unit': '观察与表达',
-            'source': '本项目自拟短文，非教材原文', 'authorization': '项目自编，仅用于产品演示',
-            'content': '雨停了，叶尖上的水珠慢慢聚拢，滴进花盆里。小草弯着腰，像在轻轻点头。花瓣上闪着亮晶晶的水珠，风一吹，花儿轻轻摇动。',
-            'status': 'approved', 'version': 1})
+    if not store.list('knowledge'):
+        if os.getenv('AUTO_SEED_KNOWLEDGE') == '1':
+            seed_owner = accounts[0][0] if accounts else 'admin'
+            seed_kebiao_knowledge(store, seed_owner)
+        elif mode == 'demo':
+            store.create('knowledge', 'teacher1', {
+                'title': '雨后的花园（自拟演示资料）', 'edition': '自拟演示资料', 'volume': '演示', 'unit': '观察与表达',
+                'source': '本项目自拟短文，非教材原文', 'authorization': '项目自编，仅用于产品演示',
+                'content': '雨停了，叶尖上的水珠慢慢聚拢，滴进花盆里。小草弯着腰，像在轻轻点头。花瓣上闪着亮晶晶的水珠，风一吹，花儿轻轻摇动。',
+                'status': 'approved', 'version': 1})
     # Validate explicit service configuration and migrate missing or stale indexes.
     embedding_config()
     ensure_indexes(store, store.list('knowledge'))

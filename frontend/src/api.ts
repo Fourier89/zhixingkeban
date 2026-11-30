@@ -13,4 +13,4 @@ export async function api<T>(path:string, method='GET', data?:unknown):Promise<T
  if(!res.ok){let message='请求失败';try{const error=await res.json();message=typeof error.detail==='string'?error.detail: error.detail?.map((e:{msg:string})=>e.msg).join('；')||message;}catch{ /* response may not be JSON */ }throw new Error(message);}
  return res.json();
 }
-export const initialTask:TaskInput={title:'雨后的花园 · 读出景物特点',edition:'自拟演示资料',volume:'演示',unit:'观察与表达',task_type:'阅读理解',goal:'结合具体词句说明景物的特点，并说清理由',minutes:40,learning_context:'部分回答只有“很美”，没有指出文本中的词句依据。'};
+export const initialTask:TaskInput={title:'富饶的西沙群岛',edition:'统编版',volume:'3年级上册',unit:'第六单元',task_type:'阅读理解',goal:'借助关键语句理解一段话的意思，结合具体词句说出西沙群岛风景优美、物产丰富的特点',minutes:40,learning_context:'部分学生能说出“西沙群岛很美、鱼很多”，但难以找到段落关键句并结合具体词句说明理由。'};
