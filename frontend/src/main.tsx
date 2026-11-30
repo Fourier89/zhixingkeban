@@ -3,34 +3,442 @@ import {createRoot} from 'react-dom/client';
 import {api, initialTask, type TaskInput,type Task,type User,type Workspace,type Plan,type Content,type Doc,type Feedback} from './api';
 import './style.css';
 
-const label:Record<string,string>={pending:'待教师审核',approved:'已审核',withdrawn:'已撤回',draft:'未审核',queued:'等待生成',running:'生成中',succeeded:'生成完成',failed:'生成失败'};
-function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="field"><span>{label}</span>{children}</label>}
+const label:Record<string,string>={pending:'待审核',approved:'已审核',withdrawn:'已撤回',draft:'未审核',queued:'排队中',running:'生成中',succeeded:'已完成',failed:'失败'};
+
+function Field({label,children}:{label:string;children:React.ReactNode}){
+  return <label className="field"><span>{label}</span>{children}</label>;
+}
+
 function App(){
- const [user,setUser]=useState<User|null>(null),[tasks,setTasks]=useState<Task[]>([]),[docs,setDocs]=useState<Doc[]>([]),[workspace,setWorkspace]=useState<Workspace|null>(null);
- const [tab,setTab]=useState('tasks'),[form,setForm]=useState<TaskInput>(initialTask),[creating,setCreating]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[current,setCurrent]=useState('');
- const [login,setLogin]=useState({username:'teacher1',password:''}),[isDemo,setIsDemo]=useState(false);
- const [edit,setEdit]=useState<Content|null>(null),[feedback,setFeedback]=useState({total:35,valid:35,achieved:20,evidence:'部分回答只有“很美”，未指出具体词句。',observation:'需要进一步检查学生能否解释词句与景物特点的联系。'});
- const [doc,setDoc]=useState({title:'',edition:'自拟演示资料',volume:'演示',unit:'观察与表达',source:'',authorization:'',content:''});
- async function reload(){const [t,d]=await Promise.all([api<Task[]>('/tasks'),api<Doc[]>('/knowledge')]);setTasks(t);setDocs(d);}
- async function open(id:string){const w=await api<Workspace>('/tasks/'+id+'/workspace');setWorkspace(w);setCurrent(w.plans[0]?.id||'');setEdit(null);setCreating(false);}
- async function action(fn:()=>Promise<void>){setError('');setNotice('');setBusy(true);try{await fn()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- useEffect(()=>{api<{mode:string}>('/health').then(h=>setIsDemo(h.mode==='demo')).catch(()=>setError('无法连接服务，请确认后端已经启动。'));api<User>('/auth/me').then(u=>{setUser(u);reload().catch(e=>setError(e.message))}).catch(()=>{});},[]);
- useEffect(()=>{if(!workspace?.runs.some(r=>r.status==='queued'||r.status==='running'))return;const id=setInterval(()=>api<Workspace>('/tasks/'+workspace.task.id+'/workspace').then(w=>{setWorkspace(w);if(w.plans.length>workspace.plans.length){setCurrent(w.plans[0].id);setEdit(null)}}).catch(e=>setError(e.message)),1000);return()=>clearInterval(id)},[workspace]);
- const plan=workspace?.plans.find(p=>p.id===current);
- const running=workspace?.runs.some(r=>r.status==='queued'||r.status==='running');
- async function run(mode='lesson',feedbackId?:string){if(!workspace)return;await api('/tasks/'+workspace.task.id+'/runs','POST',{mode,feedback_id:feedbackId,request_key:crypto.randomUUID()});await open(workspace.task.id)}
- async function refreshPlan(p:Plan){if(!workspace)return;await open(workspace.task.id);setCurrent(p.id);setEdit(null)}
- function taskField(key:keyof TaskInput,value:string|number){setForm({...form,[key]:value})}
- if(!user)return <main className="login-shell"><div className="login-brand"><div className="brandmark">知</div><span>知行课伴 / 教师工作台</span><h1>让每一次教学设计，<br/>都有学情的依据。</h1><p>小学三年级 · 语文<br/>从词句理解，到阅读表达，再到课堂改进。</p><div className="quote">以文为据，以学定教。</div></div><form className="login-card" onSubmit={e=>{e.preventDefault();action(async()=>{const u=await api<User>('/auth/login','POST',login);setUser(u);await reload()})}}><span className="eyebrow">欢迎回来</span><h2>进入教师工作台</h2><p>保留教学经验，也看见每一次学习的变化。</p>{isDemo&&<div className="callout">本地演示模式 · 使用自拟教学资料<br/>账号 teacher1 / teacher2<br/>密码 teach-demo-2026</div>}<Field label="教师账号"><input required value={login.username} autoComplete="username" onChange={e=>setLogin({...login,username:e.target.value})}/></Field><Field label="密码"><input required type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})}/></Field>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={busy}>登录工作台 →</button><small>演示环境请使用匿名、自拟资料。</small></form></main>;
- return <div className="app"><aside className="sidebar"><a className="brand" href="/"> <b className="brandmark">知</b><span>知行课伴<small>小学三年级语文</small></span></a><div className="side-caption">教学工作空间</div><button className={tab==='tasks'?'nav active':'nav'} onClick={()=>{setTab('tasks');setWorkspace(null);setCreating(false)}}><span className="nav-icon">▤</span>我的教学任务</button><button className={tab==='knowledge'?'nav active':'nav'} onClick={()=>{setTab('knowledge');setWorkspace(null);setCreating(false);action(reload)}}><span className="nav-icon">▥</span>教学知识库</button><div className="side-tip"><b>备课有据 · 改进有方</b><p>教学建议需经过教师审核，才能作为正式方案使用。</p></div><div className="profile"><span className="avatar">师</span><div>{user.username}<small>{user.role==='admin'?'教师 / 知识库管理员':'教师'}</small></div><button title="退出登录" onClick={()=>action(async()=>{await api('/auth/logout','POST');setUser(null);setWorkspace(null);setTasks([])})}>退出</button></div></aside><div className="main"><header><span>教师工作台 <i>/</i> {tab==='knowledge'?'教学知识库':workspace&&!creating?workspace.task.title:creating?'新建教学任务':'我的教学任务'}</span><span className="badge">{user.mode==='demo'?'演示模板 · 非模型生成':'真实模型模式'}</span></header><div className="content">{error&&<div role="alert" className="error">{error}</div>}{notice&&<div role="status" className="callout">{notice}</div>}
- {tab==='tasks'&&!workspace&&!creating&&<><div className="page-heading"><div><span className="eyebrow">以学定教 · 从这里开始</span><h1>我的教学任务</h1><p>把教学目标与学情，转化为有依据的课堂行动。</p></div><button className="primary" onClick={()=>{setCreating(true);setForm(initialTask)}}>＋ 新建教学任务</button></div><div className="stats"><div><span>教学任务</span><strong>{tasks.length.toString().padStart(2,'0')}</strong></div><div><span>已审核教学资料</span><strong>{docs.filter(d=>d.status==='approved').length.toString().padStart(2,'0')}</strong></div><div className="stat-note"><span>本期教学方向</span><b>词句理解 · 阅读理解 · 片段表达</b><small>一个单元，一次完整的教学改进闭环</small></div></div><div className="section-heading"><h2>最近的教学设计</h2><span>从备课到反馈，持续积累</span></div>{!tasks.length?<div className="empty"><div className="empty-icon">文</div><h2>从第一份教学设计开始</h2><p>已准备统编版三年级上册《富饶的西沙群岛》案例，<br/>帮助你体验备课、审核与改进的完整流程。</p><button className="primary" onClick={()=>{setCreating(true);setForm(initialTask)}}>使用示例课文 →</button></div>:<div className="task-grid">{tasks.map(t=><button className="task-card" key={t.id} onClick={()=>action(()=>open(t.id))}><span className="tag">{t.task_type}</span><h2>{t.title}</h2><p>{t.goal}</p><div>{t.unit}<span>{t.minutes} 分钟　→</span></div></button>)}</div>}<div className="journey"><b>教学闭环</b><span>设定目标</span><i>→</i><span>有据备课</span><i>→</i><span>教师审核</span><i>→</i><span>课堂反馈</span><i>→</i><span>分层改进</span></div></>}
- {tab==='tasks'&&creating&&<><button className="back" onClick={()=>setCreating(false)}>← 返回任务列表</button><div className="page-heading"><div><span className="eyebrow">第一步 · 明确教学目标</span><h1>新建教学任务</h1><p>预填内容为自拟演示案例，可按实际教学修改。</p></div></div><form className="panel form-panel" onSubmit={e=>{e.preventDefault();action(async()=>{const t=await api<Task>('/tasks','POST',form);await reload();await open(t.id)})}}><div className="form-grid"><Field label="课题名称"><input required maxLength={120} value={form.title} onChange={e=>taskField('title',e.target.value)}/></Field><Field label="任务类型"><select value={form.task_type} onChange={e=>taskField('task_type',e.target.value)}>{['阅读理解','词句理解','片段表达'].map(x=><option key={x}>{x}</option>)}</select></Field>{(['edition','volume','unit'] as const).map((key,i)=><Field label={['教材版本 / 资料类型','上下册','单元'][i]} key={key}><input required value={form[key]} onChange={e=>taskField(key,e.target.value)}/></Field>)}<Field label="课时时长（分钟）"><input required type="number" min={10} max={90} value={form.minutes} onChange={e=>taskField('minutes',Number(e.target.value))}/></Field></div><Field label="本次学习目标"><textarea required minLength={2} maxLength={1000} value={form.goal} onChange={e=>taskField('goal',e.target.value)}/></Field><Field label="匿名学情与典型学习困难"><textarea required minLength={2} maxLength={3000} value={form.learning_context} onChange={e=>taskField('learning_context',e.target.value)}/></Field><div className="callout">请勿输入学生姓名、学号、联系方式。教材版本、册别、单元需要与已审核知识库资料一致。</div><button className="primary" disabled={busy}>保存教学任务 →</button></form></>}
- {tab==='tasks'&&workspace&&!creating&&<><button className="back" onClick={()=>{setWorkspace(null);setCurrent('');setEdit(null)}}>← 返回任务列表</button><div className="page-heading"><div><span className="eyebrow">{workspace.task.task_type} · {workspace.task.unit}</span><h1>{workspace.task.title}</h1><p>{workspace.task.goal}</p></div><button className="primary" disabled={busy||running} onClick={()=>action(()=>run())}>{running?'正在生成…':'生成备课方案 →'}</button></div><div className="task-summary"><button className="delete-task" disabled={busy||running} onClick={()=>{if(window.confirm("删除此任务及全部方案、课堂反馈和运行记录？此操作无法恢复。"))action(async()=>{await api("/tasks/"+workspace.task.id,"DELETE");setWorkspace(null);setCurrent("");await reload()})}}>删除任务</button><b>{workspace.task.minutes} 分钟</b><span>{workspace.task.edition} / {workspace.task.volume}</span><span>学情：{workspace.task.learning_context}</span></div>{workspace.runs[0]?.status==='failed'&&<div className="error">{workspace.runs[0].error}</div>}{running&&<div className="callout" role="status">正在检索资料并生成方案，请稍候。刷新页面后可继续查看状态。</div>}
- {!workspace.plans.length?<div className="empty"><div className="empty-icon">备</div><h2>目标已经明确，开始有据备课</h2><p>系统会检索匹配的已审核资料，生成待教师审核的教学活动。</p><button disabled={busy||running} className="primary" onClick={()=>action(()=>run())}>生成第一份方案 →</button></div>:<><div className="version-bar"><b>方案版本</b><select aria-label="选择方案版本" value={current} onChange={e=>{setCurrent(e.target.value);setEdit(null)}}>{workspace.plans.map((p,i)=><option value={p.id} key={p.id}>{p.workflow==='lesson'?'备课':'改进'} · {label[p.status]} · {p.id.slice(0,6)}{i===0?'（最新）':''}</option>)}</select></div>{plan&&<div className="workspace-grid"><section className="panel lesson"><div className="section-heading"><h2>{plan.workflow==='lesson'?'教学活动方案':'分层教学改进'}</h2><span className="tag">{label[plan.status]}</span></div><div className="callout">{plan.mode==='demo'?'演示模板，非真实模型生成。':'模型生成内容。'}请核对知识、引用、答案及教学适用性。</div>{plan.errors.map(e=><div className="error" key={e}>{e}</div>)}{edit?<><Field label="方案说明"><textarea value={edit.summary} onChange={e=>setEdit({...edit,summary:e.target.value})}/></Field>{edit.activities.map((a,i)=><div className="activity" key={i}><Field label="时长（分钟）"><input type="number" min={1} max={90} value={a.minutes} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,j)=>j===i?{...x,minutes:Number(e.target.value)}:x)})}/></Field><Field label="活动名称"><input value={a.title} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,j)=>j===i?{...x,title:e.target.value}:x)})}/></Field>{(['instruction','question','check'] as const).map((k,j)=><Field key={k} label={['活动说明','教师追问','检测方式'][j]}><textarea value={a[k]} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,n)=>n===i?{...x,[k]:e.target.value}:x)})}/></Field>)}</div>)}<div className="actions"><button className="primary" disabled={busy} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/revisions','POST',edit);await refreshPlan(p);setNotice('已保存为新版本，请重新审核。')})}>保存为新版本</button><button onClick={()=>setEdit(null)}>取消</button></div></>:<><p className="summary">{plan.content.summary}</p>{plan.content.activities.map((a,i)=><article className="activity" key={i}><div className="activity-title"><span className="step">{String(i+1).padStart(2,'0')}</span><h3>{a.title}</h3><span>{a.minutes} 分钟</span></div><p>{a.instruction}</p><div className="question"><b>教师追问</b>{a.question}</div><small>观察与检测：{a.check}</small></article>)}<ul className="cautions">{plan.content.cautions.map((c,i)=><li key={i}>{c}</li>)}</ul><div className="actions"><button onClick={()=>setEdit(structuredClone(plan.content))}>编辑并创建新版本</button>{plan.status==='pending'&&<button className="primary" disabled={busy||plan.errors.length>0} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/approve','POST');await refreshPlan(p);setNotice('此版本已审核，可导出使用。')})}>确认审核通过</button>}{plan.status==='approved'&&<><a className="button primary" href={'/api/plans/'+plan.id+'/export'}>导出 Markdown</a><button onClick={()=>window.print()}>打印 / PDF</button><button disabled={busy} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/withdraw','POST');await refreshPlan(p)})}>撤回版本</button></>}</div></>}</section><aside className="evidence"><div className="panel"><span className="eyebrow">有据可查</span><h2>资料与文本依据</h2>{plan.content.citations.map((c,i)=>{const d=plan.sources.find(d=>d.id===c.document_id);return <div className="citation" key={i}><b>{d?.title}</b><blockquote>{c.quote}</blockquote><small>{d?.source}</small><details><summary>查看完整原文</summary><p>{d?.content}</p></details></div>})}<small>引文准确不代表结论一定成立，仍需核对。</small></div><div className="panel"><h3>当前学习目标</h3><p>{plan.content.goal}</p><small>方案 {plan.id.slice(0,8)} · {plan.mode==='demo'?'演示模板':'真实模型'}</small></div></aside></div>}
- {plan?.status==='approved'&&plan.workflow==='lesson'&&<form className="panel feedback-panel" onSubmit={e=>{e.preventDefault();action(async()=>{const f=await api<Feedback>('/feedback','POST',{...feedback,plan_id:plan.id});await run('improvement',f.id);setNotice('课堂反馈已保存，正在生成改进建议。')})}}><span className="eyebrow">课堂之后 · 让反馈成为下一步行动</span><h2>记录课堂反馈</h2><p>预填为演示数据，真实使用时请替换。反馈会绑定当前已审核版本。</p><div className="form-grid">{(['total','valid','achieved'] as const).map((k,i)=><Field label={['检测人数','有效回答人数','达成人数'][i]} key={k}><input required type="number" min={k==='total'?1:0} max={100} value={feedback[k]} onChange={e=>setFeedback({...feedback,[k]:Number(e.target.value)})}/></Field>)}</div><Field label="匿名典型回答 / 原始证据"><textarea required minLength={2} value={feedback.evidence} onChange={e=>setFeedback({...feedback,evidence:e.target.value})}/></Field><Field label="教师观察"><textarea required minLength={2} value={feedback.observation} onChange={e=>setFeedback({...feedback,observation:e.target.value})}/></Field><button className="primary" disabled={busy||running}>保存反馈并生成改进建议 →</button></form>}{workspace.feedbacks.length>0&&<div className="panel"><h2>已保存课堂反馈</h2>{workspace.feedbacks.map(f=><div className="feedback-record" key={f.id}><p>{f.evidence}</p><small>有效 {f.valid} / 检测 {f.total} · 达成 {f.achieved}</small><button disabled={busy||running} onClick={()=>action(()=>run('improvement',f.id))}>基于此反馈生成改进</button></div>)}</div>}</>}
- </>}
- {tab==='knowledge'&&<><div className="page-heading"><div><span className="eyebrow">教学经验 · 有据可查</span><h1>教学知识库</h1><p>经过审核的资料，才会用于新的教学方案生成。</p></div><span className="badge">{docs.length} 份资料</span></div><div className="knowledge-grid"><section>{docs.map(d=><article className="panel" key={d.id}><div className="section-heading"><h2>{d.title}</h2><span className="tag">{label[d.status]}</span></div><small>{d.edition} / {d.volume} / {d.unit}</small><p>{d.content}</p><small>来源：{d.source}<br/>使用说明：{d.authorization}</small>{d.status==='draft'&&user.role==='admin'&&<div className="actions"><button className="primary" disabled={busy} onClick={()=>action(async()=>{await api('/knowledge/'+d.id+'/approve','POST');await reload()})}>确认资料可用并审核</button></div>}</article>)}</section>{user.role==='admin'&&<form className="panel" onSubmit={e=>{e.preventDefault();action(async()=>{await api('/knowledge','POST',doc);setDoc({...doc,title:'',content:'',source:'',authorization:''});await reload();setNotice('资料已保存为草稿，请核对后审核。')})}}><h2>添加教学资料</h2>{(['title','edition','volume','unit','source','authorization'] as const).map((k,i)=><Field key={k} label={['资料标题','教材版本 / 资料类型','上下册','单元','资料来源','授权 / 使用说明'][i]}><input required value={doc[k]} onChange={e=>setDoc({...doc,[k]:e.target.value})}/></Field>)}<Field label="原文内容"><textarea required minLength={10} maxLength={10000} rows={6} value={doc.content} onChange={e=>setDoc({...doc,content:e.target.value})}/></Field><button className="primary" disabled={busy}>保存草稿</button></form>}</div></>}
- <footer>知行课伴 <span>以文为据，以学定教。</span><small>小学三年级语文 · 教师审核后使用</small></footer></div></div></div>
+  const [user,setUser]=useState<User|null>(null);
+  const [tasks,setTasks]=useState<Task[]>([]);
+  const [docs,setDocs]=useState<Doc[]>([]);
+  const [workspace,setWorkspace]=useState<Workspace|null>(null);
+  const [tab,setTab]=useState('tasks');
+  const [form,setForm]=useState<TaskInput>(initialTask);
+  const [creating,setCreating]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [current,setCurrent]=useState('');
+  const [login,setLogin]=useState({username:'teacher1',password:''});
+  const [isDemo,setIsDemo]=useState(false);
+  const [edit,setEdit]=useState<Content|null>(null);
+  const [query,setQuery]=useState('');
+  const [feedback,setFeedback]=useState({
+    total:35,valid:35,achieved:20,
+    evidence:'部分回答只有“很美”，未指出具体词句。',
+    observation:'需进一步检查学生能否解释词句与特点的联系。'
+  });
+  const [doc,setDoc]=useState({title:'',edition:'统编版',volume:'3年级上册',unit:'第一单元',source:'',authorization:'',content:''});
+
+  async function reload(){
+    const [t,d]=await Promise.all([api<Task[]>('/tasks'),api<Doc[]>('/knowledge')]);
+    setTasks(t);setDocs(d);
+  }
+  async function open(id:string){
+    const w=await api<Workspace>('/tasks/'+id+'/workspace');
+    setWorkspace(w);setCurrent(w.plans[0]?.id||'');setEdit(null);setCreating(false);
+  }
+  async function action(fn:()=>Promise<void>){
+    setError('');setNotice('');setBusy(true);
+    try{await fn();}catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
+
+  useEffect(()=>{
+    api<{mode:string}>('/health').then(h=>setIsDemo(h.mode==='demo')).catch(()=>setError('无法连接服务，请确认后端已启动。'));
+    api<User>('/auth/me').then(u=>{setUser(u);reload().catch(e=>setError(e.message));}).catch(()=>{});
+  },[]);
+
+  useEffect(()=>{
+    if(!workspace?.runs.some(r=>r.status==='queued'||r.status==='running'))return;
+    const id=setInterval(()=>api<Workspace>('/tasks/'+workspace.task.id+'/workspace').then(w=>{
+      setWorkspace(w);
+      if(w.plans.length>workspace.plans.length){setCurrent(w.plans[0].id);setEdit(null);}
+    }).catch(e=>setError(e.message)),1000);
+    return()=>clearInterval(id);
+  },[workspace]);
+
+  const plan=workspace?.plans.find(p=>p.id===current);
+  const running=workspace?.runs.some(r=>r.status==='queued'||r.status==='running');
+  const filteredDocs=docs.filter(d=>{
+    const q=query.trim().toLowerCase();
+    if(!q)return true;
+    return [d.title,d.edition,d.volume,d.unit].some(x=>x.toLowerCase().includes(q));
+  });
+
+  async function run(mode='lesson',feedbackId?:string){
+    if(!workspace)return;
+    await api('/tasks/'+workspace.task.id+'/runs','POST',{mode,feedback_id:feedbackId,request_key:crypto.randomUUID()});
+    await open(workspace.task.id);
+  }
+  async function refreshPlan(p:Plan){
+    if(!workspace)return;
+    await open(workspace.task.id);setCurrent(p.id);setEdit(null);
+  }
+  function taskField(key:keyof TaskInput,value:string|number){setForm({...form,[key]:value});}
+
+  if(!user) return (
+    <main className="login-shell">
+      <div className="login-brand">
+        <div className="brand-row"><div className="brandmark">知</div><span>知行课伴</span></div>
+        <h1>以文为据，<br/>以学定教。</h1>
+        <div className="pill-row"><span>词句理解</span><span>阅读理解</span><span>片段表达</span></div>
+        <div className="quote">有据备课 · 教师审核 · 分层改进</div>
+      </div>
+      <form className="login-card" onSubmit={e=>{e.preventDefault();action(async()=>{const u=await api<User>('/auth/login','POST',login);setUser(u);await reload();});}}>
+        <h2>登录工作台</h2>
+        {isDemo && <div className="callout">演示账号：<code>teacher1</code> / <code>teacher2</code> · 密码：<code>teach-demo-2026</code></div>}
+        <Field label="账号"><input required value={login.username} autoComplete="username" onChange={e=>setLogin({...login,username:e.target.value})}/></Field>
+        <Field label="密码"><input required type="password" autoComplete="current-password" value={login.password} onChange={e=>setLogin({...login,password:e.target.value})}/></Field>
+        {error && <div role="alert" className="error">{error}</div>}
+        <button className="primary" disabled={busy}>进入工作台 →</button>
+      </form>
+    </main>
+  );
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <a className="brand" href="/"><b className="brandmark">知</b><span>知行课伴</span></a>
+        <nav className="nav-group">
+          <button className={tab==='tasks'?'nav active':'nav'} onClick={()=>{setTab('tasks');setWorkspace(null);setCreating(false);}}>
+            <span className="nav-icon">▤</span>教学任务
+          </button>
+          <button className={tab==='knowledge'?'nav active':'nav'} onClick={()=>{setTab('knowledge');setWorkspace(null);setCreating(false);action(reload);}}>
+            <span className="nav-icon">▥</span>知识库
+            <em className="nav-count">{docs.filter(d=>d.status==='approved').length}</em>
+          </button>
+        </nav>
+        <div className="profile">
+          <span className="avatar">师</span>
+          <div className="profile-info">
+            <b>{user.username}</b>
+            <small>{user.role==='admin'?'管理员':'教师'}</small>
+          </div>
+          <button className="logout-btn" title="退出登录" onClick={()=>action(async()=>{await api('/auth/logout','POST');setUser(null);setWorkspace(null);setTasks([]);})}>退出</button>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header>
+          <div className="breadcrumb">
+            <span>工作台</span><i>/</i>
+            <b>{tab==='knowledge'?'教学知识库':workspace&&!creating?workspace.task.title:creating?'新建任务':'教学任务'}</b>
+          </div>
+          <span className={user.mode==='demo'?'badge demo':'badge live'}>{user.mode==='demo'?'演示模式':'真实模型'}</span>
+        </header>
+
+        <div className="content">
+          {error && <div role="alert" className="error">{error}</div>}
+          {notice && <div role="status" className="callout">{notice}</div>}
+
+          {tab==='tasks' && !workspace && !creating && <>
+            <div className="page-heading">
+              <h1>我的教学任务</h1>
+              <button className="primary" onClick={()=>{setCreating(true);setForm(initialTask);}}>＋ 新建任务</button>
+            </div>
+
+            <div className="stats">
+              <div className="stat-card"><span>教学任务</span><strong>{tasks.length.toString().padStart(2,'0')}</strong></div>
+              <div className="stat-card"><span>已审核资料</span><strong>{docs.filter(d=>d.status==='approved').length.toString().padStart(2,'0')}</strong></div>
+              <div className="stat-card stat-tags">
+                <span>覆盖课型</span>
+                <div className="pill-row light"><span>阅读理解</span><span>词句理解</span><span>片段表达</span></div>
+              </div>
+            </div>
+
+            {!tasks.length ? (
+              <div className="empty">
+                <div className="empty-icon">文</div>
+                <h2>开始第一份备课设计</h2>
+                <p>已内置《富饶的西沙群岛》示例课文</p>
+                <button className="primary" onClick={()=>{setCreating(true);setForm(initialTask);}}>使用示例课文 →</button>
+              </div>
+            ) : (
+              <div className="task-grid">
+                {tasks.map(t=>(
+                  <button className="task-card" key={t.id} onClick={()=>action(()=>open(t.id))}>
+                    <div className="card-top">
+                      <span className="tag">{t.task_type}</span>
+                      <span className="meta-pill">{t.minutes} 分钟</span>
+                    </div>
+                    <h2>{t.title}</h2>
+                    <p className="clamp-2">{t.goal}</p>
+                    <div className="card-foot">
+                      <span>{t.edition} · {t.volume} · {t.unit}</span>
+                      <i>→</i>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="journey">
+              <span>1. 设目标</span><i>→</i><span>2. 查依据</span><i>→</i><span>3. 师审核</span><i>→</i><span>4. 录反馈</span><i>→</i><span>5. 促改进</span>
+            </div>
+          </>}
+
+          {tab==='tasks' && creating && <>
+            <button className="back" onClick={()=>setCreating(false)}>← 返回列表</button>
+            <div className="page-heading"><h1>新建教学任务</h1></div>
+            <form className="panel form-panel" onSubmit={e=>{e.preventDefault();action(async()=>{const t=await api<Task>('/tasks','POST',form);await reload();await open(t.id);});}}>
+              <div className="form-grid">
+                <Field label="课题名称"><input required maxLength={120} value={form.title} onChange={e=>taskField('title',e.target.value)}/></Field>
+                <Field label="任务类型">
+                  <select value={form.task_type} onChange={e=>taskField('task_type',e.target.value)}>
+                    {['阅读理解','词句理解','片段表达'].map(x=><option key={x}>{x}</option>)}
+                  </select>
+                </Field>
+                <Field label="课时（分钟）"><input required type="number" min={10} max={90} value={form.minutes} onChange={e=>taskField('minutes',Number(e.target.value))}/></Field>
+                {(['edition','volume','unit'] as const).map((key,i)=>(
+                  <Field label={['教材版本','册别','单元'][i]} key={key}><input required value={form[key]} onChange={e=>taskField(key,e.target.value)}/></Field>
+                ))}
+              </div>
+              <Field label="学习目标"><textarea required minLength={2} maxLength={1000} rows={2} value={form.goal} onChange={e=>taskField('goal',e.target.value)}/></Field>
+              <Field label="匿名学情与困难（勿含姓名/学号）"><textarea required minLength={2} maxLength={3000} rows={3} value={form.learning_context} onChange={e=>taskField('learning_context',e.target.value)}/></Field>
+              <div className="actions"><button className="primary" disabled={busy}>保存并进入工作台 →</button></div>
+            </form>
+          </>}
+
+          {tab==='tasks' && workspace && !creating && <>
+            <div className="top-bar">
+              <button className="back" onClick={()=>{setWorkspace(null);setCurrent('');setEdit(null);}}>← 返回列表</button>
+              <div className="top-actions">
+                <button className="delete-task" disabled={busy||running} onClick={()=>{if(window.confirm('删除此任务及全部方案与反馈？'))action(async()=>{await api('/tasks/'+workspace.task.id,'DELETE');setWorkspace(null);setCurrent('');await reload();});}}>删除任务</button>
+                <button className="primary" disabled={busy||running} onClick={()=>action(()=>run())}>{running?'生成中…':'生成方案 →'}</button>
+              </div>
+            </div>
+
+            <div className="task-banner">
+              <div className="banner-title">
+                <h1>{workspace.task.title}</h1>
+                <div className="meta-chips">
+                  <span className="tag">{workspace.task.task_type}</span>
+                  <span className="meta-pill">{workspace.task.edition} · {workspace.task.volume} · {workspace.task.unit}</span>
+                  <span className="meta-pill">{workspace.task.minutes} 分钟</span>
+                </div>
+              </div>
+              <div className="banner-meta">
+                <div><b>目标</b><span>{workspace.task.goal}</span></div>
+                <div><b>学情</b><span>{workspace.task.learning_context}</span></div>
+              </div>
+            </div>
+
+            {workspace.runs[0]?.status==='failed' && <div className="error">{workspace.runs[0].error}</div>}
+            {running && <div className="callout" role="status">正在检索资料并生成方案，请稍候…</div>}
+
+            {!workspace.plans.length ? (
+              <div className="empty">
+                <div className="empty-icon">备</div>
+                <h2>尚未生成备课方案</h2>
+                <button disabled={busy||running} className="primary" onClick={()=>action(()=>run())}>生成第一份方案 →</button>
+              </div>
+            ) : <>
+              {plan && (
+                <div className="workspace-grid">
+                  <section className="panel lesson">
+                    <div className="plan-toolbar">
+                      <div className="plan-heading">
+                        <h2>{plan.workflow==='lesson'?'教学活动方案':'分层教学改进'}</h2>
+                        <span className={`tag status-${plan.status}`}>{label[plan.status]}</span>
+                      </div>
+                      <select aria-label="选择方案版本" className="version-select" value={current} onChange={e=>{setCurrent(e.target.value);setEdit(null);}}>
+                        {workspace.plans.map((p,i)=>(
+                          <option value={p.id} key={p.id}>
+                            {p.workflow==='lesson'?'备课':'改进'} · {label[p.status]} · {p.id.slice(0,6)}{i===0?' (最新)':''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {plan.errors.map(e=><div className="error" key={e}>{e}</div>)}
+
+                    {edit ? (
+                      <div className="edit-area">
+                        <Field label="方案说明"><textarea rows={2} value={edit.summary} onChange={e=>setEdit({...edit,summary:e.target.value})}/></Field>
+                        {edit.activities.map((a,i)=>(
+                          <div className="activity-card edit-card" key={i}>
+                            <div className="form-grid-2">
+                              <Field label="活动名称"><input value={a.title} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,j)=>j===i?{...x,title:e.target.value}:x)})}/></Field>
+                              <Field label="时长（分钟）"><input type="number" min={1} max={90} value={a.minutes} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,j)=>j===i?{...x,minutes:Number(e.target.value)}:x)})}/></Field>
+                            </div>
+                            {(['instruction','question','check'] as const).map((k,j)=>(
+                              <Field key={k} label={['活动说明','教师追问','检测方式'][j]}>
+                                <textarea rows={2} value={a[k]} onChange={e=>setEdit({...edit,activities:edit.activities.map((x,n)=>n===i?{...x,[k]:e.target.value}:x)})}/>
+                              </Field>
+                            ))}
+                          </div>
+                        ))}
+                        <div className="actions">
+                          <button className="primary" disabled={busy} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/revisions','POST',edit);await refreshPlan(p);setNotice('已保存为新版本，请重新审核。');})}>保存为新版本</button>
+                          <button onClick={()=>setEdit(null)}>取消</button>
+                        </div>
+                      </div>
+                    ) : <>
+                      <p className="summary">{plan.content.summary}</p>
+                      <div className="activity-list">
+                        {plan.content.activities.map((a,i)=>(
+                          <article className="activity-card" key={i}>
+                            <div className="activity-title">
+                              <span className="step">{String(i+1).padStart(2,'0')}</span>
+                              <h3>{a.title}</h3>
+                              <span className="meta-pill">{a.minutes} 分钟</span>
+                            </div>
+                            <p className="activity-desc">{a.instruction}</p>
+                            <div className="activity-sub">
+                              <div className="sub-box"><b>追问</b><span>{a.question}</span></div>
+                              <div className="sub-box"><b>检测</b><span>{a.check}</span></div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+
+                      {plan.content.cautions.length>0 && (
+                        <details className="cautions-box">
+                          <summary>教学注意事项（{plan.content.cautions.length}）</summary>
+                          <ul className="cautions">{plan.content.cautions.map((c,i)=><li key={i}>{c}</li>)}</ul>
+                        </details>
+                      )}
+
+                      <div className="actions">
+                        <button onClick={()=>setEdit(structuredClone(plan.content))}>编辑新版本</button>
+                        {plan.status==='pending' && (
+                          <button className="primary" disabled={busy||plan.errors.length>0} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/approve','POST');await refreshPlan(p);setNotice('已审核通过，可导出使用。');})}>确认审核通过</button>
+                        )}
+                        {plan.status==='approved' && <>
+                          <a className="button primary" href={'/api/plans/'+plan.id+'/export'}>导出 Markdown</a>
+                          <button onClick={()=>window.print()}>打印 / PDF</button>
+                          <button disabled={busy} onClick={()=>action(async()=>{const p=await api<Plan>('/plans/'+plan.id+'/withdraw','POST');await refreshPlan(p);})}>撤回</button>
+                        </>}
+                      </div>
+                    </>}
+                  </section>
+
+                  <aside className="evidence">
+                    <div className="panel sticky-panel">
+                      <div className="section-heading">
+                        <h2>文本依据</h2>
+                        <span className="meta-pill">{plan.content.citations.length} 条</span>
+                      </div>
+                      {plan.content.citations.map((c,i)=>{
+                        const d=plan.sources.find(d=>d.id===c.document_id);
+                        return (
+                          <div className="citation" key={i}>
+                            <b>{d?.title}</b>
+                            <blockquote>{c.quote}</blockquote>
+                            <details>
+                              <summary>展开原文</summary>
+                              <p>{d?.content}</p>
+                            </details>
+                          </div>
+                        );
+                      })}
+                      <div className="evidence-foot">{plan.mode==='demo'?'演示模板':'真实模型'} · #{plan.id.slice(0,6)}</div>
+                    </div>
+                  </aside>
+                </div>
+              )}
+
+              {plan?.status==='approved' && plan.workflow==='lesson' && (
+                <form className="panel feedback-panel" onSubmit={e=>{e.preventDefault();action(async()=>{const f=await api<Feedback>('/feedback','POST',{...feedback,plan_id:plan.id});await run('improvement',f.id);setNotice('反馈已保存，正在生成改进建议。');});}}>
+                  <div className="section-heading"><h2>课堂反馈与改进</h2><span className="meta-pill">绑定当前版本</span></div>
+                  <div className="form-grid">
+                    {(['total','valid','achieved'] as const).map((k,i)=>(
+                      <Field label={['检测人数','有效人数','达成人数'][i]} key={k}>
+                        <input required type="number" min={k==='total'?1:0} max={100} value={feedback[k]} onChange={e=>setFeedback({...feedback,[k]:Number(e.target.value)})}/>
+                      </Field>
+                    ))}
+                  </div>
+                  <div className="form-grid-2">
+                    <Field label="匿名典型回答"><textarea required minLength={2} rows={2} value={feedback.evidence} onChange={e=>setFeedback({...feedback,evidence:e.target.value})}/></Field>
+                    <Field label="教师观察"><textarea required minLength={2} rows={2} value={feedback.observation} onChange={e=>setFeedback({...feedback,observation:e.target.value})}/></Field>
+                  </div>
+                  <button className="primary" disabled={busy||running}>保存并生成改进建议 →</button>
+                </form>
+              )}
+
+              {workspace.feedbacks.length>0 && (
+                <div className="panel">
+                  <div className="section-heading"><h2>历史课堂反馈</h2><span className="meta-pill">{workspace.feedbacks.length} 条</span></div>
+                  {workspace.feedbacks.map(f=>(
+                    <div className="feedback-record" key={f.id}>
+                      <p>{f.evidence}</p>
+                      <small>达成 {f.achieved} / 有效 {f.valid} / 检测 {f.total}</small>
+                      <button disabled={busy||running} onClick={()=>action(()=>run('improvement',f.id))}>生成改进</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>}
+          </>}
+
+          {tab==='knowledge' && <>
+            <div className="page-heading">
+              <h1>教学知识库</h1>
+              <div className="search-wrap">
+                <input className="search-input" placeholder="筛选年级、单元或标题…" value={query} onChange={e=>setQuery(e.target.value)}/>
+                <span className="meta-pill">{filteredDocs.length} / {docs.length}</span>
+              </div>
+            </div>
+
+            <div className={user.role==='admin'?'knowledge-grid':'knowledge-grid single'}>
+              <section className="doc-list">
+                {filteredDocs.map(d=>(
+                  <article className="panel doc-card" key={d.id}>
+                    <div className="card-top">
+                      <h3>{d.title}</h3>
+                      <span className={`tag status-${d.status}`}>{label[d.status]}</span>
+                    </div>
+                    <div className="meta-chips">
+                      <span className="meta-pill">{d.edition}</span>
+                      <span className="meta-pill">{d.volume}</span>
+                      <span className="meta-pill">{d.unit}</span>
+                    </div>
+                    <p className="doc-preview clamp-2">{d.content}</p>
+                    <details className="doc-details">
+                      <summary>查看全文与来源</summary>
+                      <pre className="doc-full">{d.content}</pre>
+                      <small>来源：{d.source} · {d.authorization}</small>
+                    </details>
+                    {d.status==='draft' && user.role==='admin' && (
+                      <div className="actions">
+                        <button className="primary" disabled={busy} onClick={()=>action(async()=>{await api('/knowledge/'+d.id+'/approve','POST');await reload();})}>审核通过</button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </section>
+
+              {user.role==='admin' && (
+                <form className="panel sticky-panel" onSubmit={e=>{e.preventDefault();action(async()=>{await api('/knowledge','POST',doc);setDoc({...doc,title:'',content:'',source:'',authorization:''});await reload();setNotice('已保存草稿，请核对后审核。');});}}>
+                  <h2>添加资料</h2>
+                  <Field label="标题"><input required value={doc.title} onChange={e=>setDoc({...doc,title:e.target.value})}/></Field>
+                  <div className="form-grid-3">
+                    {(['edition','volume','unit'] as const).map((k,i)=>(
+                      <Field key={k} label={['版本','册别','单元'][i]}><input required value={doc[k]} onChange={e=>setDoc({...doc,[k]:e.target.value})}/></Field>
+                    ))}
+                  </div>
+                  <div className="form-grid-2">
+                    <Field label="来源"><input required value={doc.source} onChange={e=>setDoc({...doc,source:e.target.value})}/></Field>
+                    <Field label="授权说明"><input required value={doc.authorization} onChange={e=>setDoc({...doc,authorization:e.target.value})}/></Field>
+                  </div>
+                  <Field label="原文内容"><textarea required minLength={10} maxLength={10000} rows={5} value={doc.content} onChange={e=>setDoc({...doc,content:e.target.value})}/></Field>
+                  <button className="primary" disabled={busy}>保存草稿</button>
+                </form>
+              )}
+            </div>
+          </>}
+
+          <footer>
+            <b>知行课伴</b>
+            <span>以文为据 · 以学定教</span>
+            <small>教师审核后使用</small>
+          </footer>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
