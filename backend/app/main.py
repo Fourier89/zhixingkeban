@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agent import PROMPT_VERSION, generate, retrieve, validate_content
+from .image_search import fetch_lesson_image
 from .schemas import Content, Feedback, Generate, Knowledge, Login, Task
 from .store import Store
 import httpx
@@ -290,10 +291,12 @@ def create_app(db_path=None, app_mode=None):
             content, model = generate(task, docs, feedback, mode)
             errors = validate_content(content, task, docs)
             privacy_check(content.model_dump_json())
+            cover_image = fetch_lesson_image(task['title']) if (mode == 'live' and not feedback) else None
             plan = store.create('plan', username, {
                 'task_id': task['id'], 'content': content.model_dump(), 'status': 'pending',
                 'mode': mode, 'workflow': 'improvement' if feedback else 'lesson',
                 'feedback_id': feedback['id'] if feedback else None,
+                'cover_image': cover_image,
                 'sources': docs, 'task_snapshot': task, 'errors': errors,
                 'model': model, 'prompt_version': PROMPT_VERSION, 'parent_id': None})
             store.update(run_id, {**payload(run), 'status': 'succeeded', 'plan_id': plan['id'],
@@ -356,6 +359,15 @@ def create_app(db_path=None, app_mode=None):
             raise HTTPException(409, '该版本已审核或已撤回')
         return store.get(pid)
 
+    @app.post('/api/plans/{pid}/image')
+    def refresh_plan_image(pid: str, body: dict | None = None, u=Depends(user)):
+        plan = owned(pid, u, 'plan')
+        offset = int((body or {}).get('offset', 0))
+        img = fetch_lesson_image(plan['task_snapshot']['title'], offset=offset)
+        if not img:
+            raise HTTPException(404, '暂未找到匹配的课文配图，请稍后重试')
+        return store.update(pid, {**payload(plan), 'cover_image': img})
+
     @app.post('/api/plans/{pid}/withdraw')
     def withdraw(pid: str, u=Depends(user)):
         plan = owned(pid, u, 'plan')
@@ -375,9 +387,13 @@ def create_app(db_path=None, app_mode=None):
         if plan['status'] != 'approved':
             raise HTTPException(409, '仅已审核的正式版本可导出')
         c = plan['content']
-        lines = [f"# {plan['task_snapshot']['title']}", f"版本ID：{pid}",
-                 '生成模式：'+('演示模板（非模型生成）' if plan['mode'] == 'demo' else '真实模型'),
-                 '教师已审核；生成建议仍须结合实际教学核对。', '\n## 学习目标', c['goal'], '\n## 方案说明', c['summary']]
+        lines = [f"# {plan['task_snapshot']['title']}"]
+        if plan.get('cover_image') and plan['cover_image'].get('url'):
+            img = plan['cover_image']
+            lines.append(f"![{img.get('caption', '课文配图')}]({img['url']})")
+        lines += [f"版本ID：{pid}",
+                  '生成模式：'+('演示模板（非模型生成）' if plan['mode'] == 'demo' else '真实模型'),
+                  '教师已审核；生成建议仍须结合实际教学核对。', '\n## 学习目标', c['goal'], '\n## 方案说明', c['summary']]
         for a in c['activities']:
             lines += [f"\n## {a['title']}（{a['minutes']}分钟）", a['instruction'], '追问：'+a['question'], '检测：'+a['check']]
         lines += ['\n## 资料依据']
